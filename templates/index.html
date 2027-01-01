@@ -1,0 +1,66 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>School Service Desk</title><link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}"></head><body id="home">
+<nav class="navbar"><a class="brand" href="#home"><img src="{{ url_for('static', filename='images/school_service_desk.png') }}" alt="School Service Desk"></a><div class="navlinks"><a href="#home">Home</a><a href="#facilities">Facilities</a><a href="#booking">Book a Facility</a><a href="#recent-bookings">Recent Bookings</a></div><img class="school" src="{{ url_for('static', filename='images/babaji_logo.jpg') }}" alt="Babaji Vidhyashram"></nav>
+<section class="hero"><div class="hero-copy"><p class="eyebrow">THE SCHOOL FACILITY PORTAL</p><h1>SCHOOL SERVICE DESK</h1><h2>Every space. A new possibility.</h2><p>A centralised platform to explore school laboratories, check availability and request reservations with simplicity and ease.</p><a class="primary" href="#facilities">EXPLORE FACILITIES →</a></div><div class="heroart" aria-hidden="true"></div></section>
+<section id="facilities" class="facilities"><p class="eyebrow">DISCOVER YOUR SPACE</p><h2>Our Facilities</h2><p>Explore the spaces and resources available within our school.</p><div class="cards">{% for f in facilities %}<article class="card card{{ loop.index }}"><div><small>{{ '%02d'|format(loop.index) }} / {{ 'TECHNOLOGY' if 'Computer' in f.name else 'SCIENCE' }}</small><h3>{{ f.name }}</h3></div><a href="#booking" class="booknow" data-facility="{{ f.id }}">BOOK NOW →</a></article>{% endfor %}</div></section>
+<div class="workspace"><section class="panel" id="booking"><p class="eyebrow">RESERVE YOUR SPACE</p><h2>Make a Booking</h2><p>Complete the form below to submit your facility reservation request.</p>{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="alert {{ category }}" role="alert">{{ message }}</div>{% endfor %}{% endwith %}<form class="booking-form" id="bookingForm" method="post" action="{{ url_for('book') }}"><label>Teacher's Name<input name="teacher" maxlength="120" placeholder="Enter teacher's name" required></label><label>Select Facility<select name="facility" id="facility" required><option value="">Choose a facility</option>{% for f in facilities %}<option value="{{ f.id }}">{{ f.name }}</option>{% endfor %}</select></label><label>Booking Date<input name="date" id="date" type="date" min="{{ today }}" required></label><label>Number of Students<input name="students" type="number" min="1" max="500" placeholder="Enter number of students" required></label><label>Start Time<input name="start_time" id="start_time" type="time" required></label><label>End Time<input name="end_time" id="end_time" type="time" required></label><label class="wide">Grade and Section<input name="grade_section" maxlength="80" placeholder="Enter the grade and section" required></label><div class="wide availability" id="availability" aria-live="polite">Select a lab, date and time to check availability.</div><button class="submit wide" type="submit">SUBMIT BOOKING REQUEST →</button></form></section>
+<aside class="panel" id="recent-bookings"><p class="eyebrow">RESERVATION RECORDS</p><h2>Recent Bookings</h2><p>Latest facility booking requests and status.</p><div class="tablewrap"><table><thead><tr><th>TEACHER</th><th>FACILITY</th><th>DATE</th><th>TIME SLOT</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{% for b in bookings %}<tr><td>{{ b.teacher_name }}</td><td>{{ b.facility_name }}</td><td>{{ b.booking_date }}</td><td>{{ b.start_time }}–{{ b.end_time }}</td><td><span class="badge">{{ b.status }}</span></td><td>{% if b.status in ['Pending','Approved'] %}<button type="button" class="textbtn edit" data-id="{{ b.id }}" data-teacher="{{ b.teacher_name }}" data-grade="{{ b.grade_section }}" data-facility="{{ b.facility_id }}" data-date="{{ b.booking_date }}" data-students="{{ b.students }}" data-start="{{ b.start_time }}" data-end="{{ b.end_time }}">Edit</button><form method="post" action="{{ url_for('cancel_booking',booking_id=b.id) }}" onsubmit="return confirm('Cancel this booking?')"><button class="textbtn" type="submit">Cancel</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan="6">No bookings yet.</td></tr>{% endfor %}</tbody></table></div></aside></div><footer><strong>SCHOOL SERVICE DESK</strong><p>An organised approach to managing school facilities.</p></footer>
+<script>
+const form=document.getElementById('bookingForm'), statusBox=document.getElementById('availability'), submitButton=document.querySelector('.submit');
+const createAction=form.action;
+let available=false,requestId=0,editingBookingId='';
+document.querySelectorAll('.booknow').forEach(a=>a.addEventListener('click',()=>{
+  editingBookingId='';
+  form.action=createAction;
+  submitButton.textContent='SUBMIT BOOKING REQUEST →';
+  form.facility.value=a.dataset.facility;
+  check();
+}));
+async function check(){
+  const n=++requestId;
+  available=false;
+  const values={facility:form.facility.value,date:form.date.value,start_time:form.start_time.value,end_time:form.end_time.value};
+  if(editingBookingId) values.exclude_booking_id=editingBookingId;
+  const p=new URLSearchParams(values);
+  if([...p.values()].some(v=>!v)){
+    statusBox.textContent='Select a lab, date and time to check availability.';
+    statusBox.className='wide availability';
+    return;
+  }
+  statusBox.textContent='Checking availability…';
+  try{
+    const r=await fetch('/availability?'+p);
+    const data=await r.json();
+    if(n!==requestId)return;
+    available=!!data.available;
+    statusBox.textContent=data.message;
+    statusBox.className='wide availability '+(available?'yes':'no');
+  }catch(e){
+    if(n===requestId){
+      statusBox.textContent='Unable to check availability. Try again.';
+      statusBox.className='wide availability no';
+    }
+  }
+}
+['facility','date','start_time','end_time'].forEach(k=>form.elements[k].addEventListener('change',check));
+form.addEventListener('submit',e=>{
+  if(!available){
+    e.preventDefault();
+    check();
+    alert('Please confirm that the laboratory is available before submitting.');
+  }
+});
+document.querySelectorAll('.edit').forEach(b=>b.addEventListener('click',()=>{
+  editingBookingId=b.dataset.id;
+  form.action='/booking/'+editingBookingId+'/edit';
+  form.teacher.value=b.dataset.teacher;
+  form.grade_section.value=b.dataset.grade;
+  form.facility.value=b.dataset.facility;
+  form.date.value=b.dataset.date;
+  form.students.value=b.dataset.students;
+  form.start_time.value=b.dataset.start.slice(0,5);
+  form.end_time.value=b.dataset.end.slice(0,5);
+  submitButton.textContent='SAVE BOOKING CHANGES →';
+  location.hash='booking';
+  check();
+}));
+</script></body></html>
